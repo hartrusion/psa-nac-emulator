@@ -466,6 +466,7 @@ def main():
     except BlockingIOError:
         sys.exit(f"A cockpit already runs with the directory {opts.run}.")
     app = QApplication(sys.argv[:1])
+    car_chooser.models.use_dump_language()      # before the window: it holds the simulated car
     win = Cockpit(opts.run)
     car_chooser.choose(win.factory, opts.car)
     signal.signal(signal.SIGINT, lambda *_: win.close() and app.quit())

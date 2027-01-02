@@ -10,7 +10,9 @@ values of the coding win over it.
 usage: models.py list [BRAND|all]          what can be chosen
        models.py coding CHOICE [FILE]      the lines of FILE (the user's NAME=HEX), then those of the choice
 """
+import contextlib
 import os
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -330,6 +332,33 @@ def kept(run, spec=None):
     else:
         path.unlink(missing_ok=True)
     return spec
+
+
+# the language of the screens for each value of VEHICLE_LANGUAGE (0x260), as the HMI of one dump chose it when the car
+# sent that value (2027-01-02); "-": it took English, as for a language it does not have
+LANGUAGES = "fr en de es it pt nl el br pl - - tr - ru cs hr hu ar bg - da et fa fi - no ro sr sv ua vi".split()
+
+
+def dump_language(rootfs=ROOTFS):
+    """VEHICLE_LANGUAGE for the language that the NAC of the dump had saved, or None when that is not known. The HMI
+    master saves it as "de-DE" in its own store of the persistence, which is an SQLite file."""
+    store = rootfs / "Data/mnt-wt/ovip-sys-hmi-uifwkmasterprocess/cached.itz"
+    try:
+        # immutable: no lock and no journal file next to it
+        with contextlib.closing(sqlite3.connect(f"{store.as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+            row = db.execute("SELECT Data FROM LocalDB WHERE ResourceID = '/node/ERG_OVIP_HMI_CURRENT_LANGUAGE'").fetchone()
+    except sqlite3.Error:
+        return None
+    code = bytes(row[0][:2]).decode(errors="replace") if row else ""
+    return LANGUAGES.index(code) if code in LANGUAGES else None
+
+
+def use_dump_language():
+    """The body computer and the NAC of a car have the same language: the simulated car (vehicle.py) started from now
+    on, in this process or by it, reports that of the dump."""
+    language = dump_language()
+    if language is not None:
+        os.environ["NAC_LANGUAGE"] = str(language)
 
 
 def pictures(brand, carline=None, universes=UNIVERSES):

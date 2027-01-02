@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The choice of the car (models.py): words, coding, layering, CAN state.   python3 -B models_test.py"""
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -94,6 +95,25 @@ class Layers(unittest.TestCase):
             self.assertEqual(models.kept(run), "ds/ds7")
             self.assertEqual(models.kept(run, "dump"), "")
             self.assertEqual(models.kept(run), "")
+
+
+class Language(unittest.TestCase):
+    def test_the_language_saved_in_a_dump(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(models.dump_language(Path(d)))                    # no store
+            store = Path(d) / "Data/mnt-wt/ovip-sys-hmi-uifwkmasterprocess/cached.itz"
+            store.parent.mkdir(parents=True)
+            db = sqlite3.connect(store)
+            db.execute("CREATE TABLE LocalDB (ResourceID TEXT PRIMARY KEY, DataSize INTEGER, Data BLOB)")
+            db.commit()
+            self.assertIsNone(models.dump_language(Path(d)))                    # nothing saved
+            for code, language in ((b"de-DE", 2), (b"vi-VI", 31), (b"ja-JA", None), (b"", None)):
+                db.execute("REPLACE INTO LocalDB VALUES ('/node/ERG_OVIP_HMI_CURRENT_LANGUAGE', ?, ?)", (len(code), code))
+                db.commit()
+                self.assertEqual(models.dump_language(Path(d)), language, code)
+            db.close()
+            store.write_bytes(b"no database" * 100)
+            self.assertIsNone(models.dump_language(Path(d)))
 
 
 class SimulatedCar(unittest.TestCase):

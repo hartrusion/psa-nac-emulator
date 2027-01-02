@@ -67,7 +67,7 @@ Your own car: record it ([docs/MODDING.md](../docs/MODDING.md), recipe 5), then
 
 `NAC_CAR=electric ./virtual-sf.sh …` (words of [../docs/CARS.md](../docs/CARS.md), the default of `--car` elsewhere) changes the few signals that go with the choice (`models.py`): today the charge of a traction battery, `BATTERY_STATUS` of `0x3E0`. `reset` keeps the choice.
 
-`NAC_LANGUAGE=2`, a value of `VEHICLE_LANGUAGE`, replaces the language of the state in `0x260`, also after a `reset`. The factory screens set it to the language saved in the dump ([../hmi/README.md](../hmi/README.md#real-and-simulated)).
+`NAC_LANGUAGE=2`, a value of `VEHICLE_LANGUAGE`, replaces the language of the state in `0x260`, also after a `reset`. The factory screens and the cockpit set it to the language saved in the dump ([../hmi/README.md](../hmi/README.md#real-and-simulated)).
 
 A choice of car can also start from a state recorded in such a car, `profile-MODEL.txt` ([../docs/CARS.md](../docs/CARS.md)).
 
