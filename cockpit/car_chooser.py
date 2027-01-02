@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Which car the NAC is in: brand, model and powertrain lists, on top of the Coding page (../car/models.py)."""
 import os
+import re
+import subprocess
 import sys
 
 from PySide6.QtCore import QTimer
@@ -11,6 +13,7 @@ import screens
 sys.path.insert(0, str(screens.EMU / "car"))
 import models  # noqa: E402
 
+REGISTRY = "usr/share/ovip/Si/OIP_PSA_NAC_WAVE2_ERG_EmbRegistryIDs.csv"
 AS_DUMP = "As in the dump"
 TIP = ("The car the NAC believes it is in, told by its coding.\n"
        "Brand: colours, typeface and pictures of the screens. Model: the drawings of the car.\n"
@@ -26,6 +29,51 @@ def choose(factory, spec):
     os.environ["NAC_CAR"] = choice or models.DUMP       # factory.py, the whole system and the bench read it
     factory.bus.choose_car(choice)
     return choice
+
+
+def dump_coding(*wanted):
+    """{key of the NAC's registry: (bytes, hexadecimal value)} read in the dump: the keys `wanted`, or every one.
+    OSError or subprocess.SubprocessError when it cannot be read."""
+    erg = screens.EMU / "cluster-media/erg"
+    keys = {}
+    for line in (screens.EMU / "data/rootfs" / REGISTRY).read_text(errors="replace").splitlines():
+        parts = line.split(";")
+        if len(parts) > 2 and parts[2].startswith("0x") and (not wanted or parts[1] in wanted):
+            keys.setdefault(parts[2][-4:].lower(), parts[1])
+    out = subprocess.run([str(erg / "run.sh"), str(erg / "ergread"), *keys], capture_output=True, text=True,
+                         timeout=60).stdout
+    values = {}
+    for m in re.finditer(r"key ([0-9a-f]+) container \d: (\d+) bytes:((?: [0-9a-f]{2})*)", out):
+        values.setdefault(keys[m[1].zfill(4)], (int(m[2]), m[3].replace(" ", "")))
+    return values
+
+
+def overrides_path(factory):
+    return factory.run / "coding.txt"
+
+
+def overrides(factory):
+    """{key: hexadecimal value} that the user put in place of the car's on the Coding page."""
+    try:
+        return dict(line.strip().split("=", 1) for line in overrides_path(factory).read_text().splitlines()
+                    if "=" in line)
+    except OSError:
+        return {}
+
+
+def coded_car(factory):
+    """(model of models.MODELS or None, whether it is electric) of the car that the NAC's coding describes: the
+    dump's, under the choice, under the user's own values."""
+    brand, carline, energy = names = ("ERG_OVIP_DME_BTEL_DAT_DG_BRAND_CFG_000", "ERG_OVIP_E3W_BTEL_DAT_DG_CARLINE_002",
+                                      "ERG_OVIP_D32_BTEL_TYPE_ENERGIE_000")
+    try:
+        coding = {name: value for name, (_, value) in dump_coding(*names).items()}
+    except (OSError, subprocess.SubprocessError):       # no dump set up: the choice still tells the car
+        coding = {}
+    coding |= models.coding(models.kept(factory.run)) | overrides(factory)
+    number = {name: int(coding[name], 16) for name in names if coding.get(name)}
+    return models.coded(number.get(brand), number.get(carline)), \
+        number.get(energy) == models.POWERTRAINS["electric"].energy
 
 
 class CarChooser(QWidget):

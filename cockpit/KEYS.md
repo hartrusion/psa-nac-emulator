@@ -45,6 +45,8 @@ the release. So 08 leaves during the press; its exact threshold was not measured
 | Phone `phone` | 0x06 | 05 (action from the 00) | same | Phone, Android Auto / CarPlay | PROVEN |
 | Applications `apps` | 0x04 | 05 (launcher from the 00; Android Auto on 05) | same | Connected applications | PROVEN |
 | 7th key `amplify` | 0x20 | 05 | same | i-Cockpit Amplify (`MULTIDRIVE`, moods) | PROVEN (code), icon and handbook for the identification |
+| "e" of a Corsa-e `energy` | 0x21 | 05 | same | Energy page (`HYBRID`) | PROVEN (code and page, seen in the factory screens); that the button sends it is ASSUMED |
+| SET of a Corsa F `settings` | 0x05 | 05 | same | Settings page (`CONFIG`) | PROVEN (code and page, seen in the factory screens); that the button sends it is ASSUMED |
 | Volume, press `volume` | 0x1D | 05 (action on 00) | same | audio standby / mute | ASSUMED (0x1D rather than MUTE 0x1B) |
 | Volume, rotation | rotary 0 | `05 02 00 ±n` (+ = louder) | | volume | PROVEN |
 | Voice `voice` | 0x1E | 10 | 0F | the system's voice; long: the phone's assistant | code PROVEN, link with the 508 ASSUMED |
@@ -84,6 +86,21 @@ No `EHnetFlux` for them (PROVEN); that they are wired to the BSI or to the clima
 
 Climate off: a second press on OFF, or any climate key, starts it again with the previous settings and does nothing else
 (PROVEN: 508 handbook, and recorded in the car for OFF).
+
+### The climate unit of a Corsa F
+
+Its knobs and keys change `0x350`. The effects marked PROVEN were recorded in a Corsa-e on 2027-01-01, where the recording shows the signals and not the keys.
+
+| Control | Signals | Confidence |
+|---|---|---|
+| Temperature `clim_temp` | 645, one whole degree per notch. The car left 647 (right side) at 21 °C; `keys.py` changes it too, for a NAC coded for two zones | PROVEN (645); that halves are not used: ASSUMED from five changes and a photo |
+| Blower `clim_fan` | 650 = 2 to 9 | PROVEN (2 to 9); off = 1 below the first level: ASSUMED |
+| AUTO `clim_auto` | 641 = 0, 650 = 0, 651 = 0 | PROVEN |
+| A/C `clim_ac` | 641 = 0 or 2 | PROVEN |
+| MAX `clim_max` | 641 = 1, 650 = 8, 651 = 1; again: the values from before (the 508 goes to automatic) | PROVEN. The car also sets 649 = 1 meanwhile, which is not simulated |
+| REAR `defrost_rear`, recirculation `recirc` | as above | REAR PROVEN, recirculation not recorded |
+| Seats `seat_left`, `seat_right` | 655, 654 = 3, 2, 1, 0 | names from PSA-RE; levels and their order ASSUMED |
+| MENU | key 0x00, as `climate` | the page is that of the car, the code ASSUMED |
 
 ## Checked by execution
 

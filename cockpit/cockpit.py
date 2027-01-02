@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Virtual cockpit: the screen of the virtual NAC, the keys of the 508, the simulated cluster, the panels.
+"""Virtual cockpit: the screen of the virtual NAC, the keys of the car, the simulated cluster, the panels.
 
     ./cockpit.sh                 opens the window, starts the factory screens, plugs the virtual phone if it is there
     ./cockpit.sh --no-hmi        without starting the factory screens
@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDockWidge
 
 import screens
 import car_chooser
-import front_panel
+import interfaces
 import panels
 import signals
 from bus import Bus
@@ -178,6 +178,14 @@ class Cockpit(QMainWindow):
             group.addButton(choice)
             bar.addWidget(choice)
             self.choices[mode] = choice
+        bar.addSpacing(12)
+        bar.addWidget(QLabel("Interface:"))
+        self.interface = QComboBox()
+        self.interface.setToolTip("The controls around the screen. They follow the car of the NAC's coding when it "
+                                  "changes; another choice here changes only them, not the car")
+        for key, interface in interfaces.INTERFACES.items():
+            self.interface.addItem(interface.name, key)
+        bar.addWidget(self.interface)
         bar.addStretch(1)
         reboot = QPushButton("Reboot NAC")
         reboot.setToolTip("Stops the NAC shown (factory screens, or the whole system) and starts it again")
@@ -189,8 +197,11 @@ class Cockpit(QMainWindow):
         self.progress = QProgressBar(textVisible=True)
         self.progress.setFixedHeight(18)
         column.addWidget(self.progress)
-        self.front_panel = front_panel.FrontPanel(self.bus)
+        self.front_panel = interfaces.Controls(self.bus)
         self.front_panel.page.connect(self.to_page)
+        self.interface.currentIndexChanged.connect(lambda _: self.front_panel.choose(self.interface.currentData()))
+        self._coded_interface = None              # that of the car of the coding, when it was last read
+        self.factory.launched.connect(self.follow_car)
         self.screen = Screen(self.factory)
         column.addWidget(self.front_panel.top)
         column.addWidget(self.screen, 1)
@@ -294,6 +305,14 @@ class Cockpit(QMainWindow):
             return
         nac.start()
         self._to_system = whole                   # shown again as soon as it runs: sync()
+
+    def follow_car(self):
+        """The controls of the car that the coding describes, unless that is still the same car: then the choice made
+        in the list stays. The factory screens read the coding when they start, and so does this."""
+        coded = interfaces.of_car(*car_chooser.coded_car(self.factory))
+        if coded != self._coded_interface:
+            self._coded_interface = coded
+            self.interface.setCurrentIndex(self.interface.findData(coded))
 
     def set_mode(self, mode):
         self.mode, self.left_aa = mode, False
@@ -468,6 +487,7 @@ def main():
     app = QApplication(sys.argv[:1])
     win = Cockpit(opts.run)
     car_chooser.choose(win.factory, opts.car)
+    win.follow_car()
     signal.signal(signal.SIGINT, lambda *_: win.close() and app.quit())
     signal.signal(signal.SIGTERM, lambda *_: win.close() and app.quit())
     app.aboutToQuit.connect(win.close)

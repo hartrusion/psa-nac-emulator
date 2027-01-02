@@ -27,6 +27,9 @@ sys.path.insert(0, str(signals.EMU / "car"))
 import bsi  # noqa: E402
 import vuc  # noqa: E402
 
+# seat heating: command -> signal of 0x350, level 0 (off) to 3
+SEAT_HEATING = {"seat_left": "s655", "seat_right": "s654"}
+SEAT_HEATING_MAX = 3
 CLIMATE = ("temp_l", "temp_r", "centre", "fan", "ac", "dir", "recirc")
 NAC, CAR, CLUSTER, INJECTED, HELD, REPLAY = ("NAC", "simulated car", "simulated cluster", "manual injection",
                                              "held injection", "replay")
@@ -310,7 +313,8 @@ class Bus(QObject):
 
     @Slot(str)
     def car_command(self, line):
-        """A car-side command: those of bsi.py, plus recirc, rear_defrost and stop_start (toggles)."""
+        """A car-side command: those of bsi.py, plus recirc, rear_defrost and stop_start (toggles), seat_left and
+        seat_right (the heating of a seat: highest level first, then one less at each call, down to off)."""
         if line == "recirc":
             self.sim.car.press(262)
             self.sim.send_state()
@@ -319,6 +323,11 @@ class Bus(QObject):
             key = "rear_defrost" if line == "rear_defrost" else "stop_start_off"
             self.set_vehicle(**{key: not self._v[key]})
             self.note.emit(f"command {line}")
+        elif line in SEAT_HEATING:
+            signal = SEAT_HEATING[line]
+            level = (self.sim.vehicle.value(signal) - 1) % (SEAT_HEATING_MAX + 1)
+            self.sim.vehicle.set(signal, level)
+            self.note.emit(f"command {line}: level {level}")
         else:
             self.sim.command(line)
         self.publish()

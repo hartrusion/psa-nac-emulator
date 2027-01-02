@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org); the number is in the file `VERSION` and `./nac-emu version` prints it. Before 1.0.0, commands, file names and the dump's format may still change between minor versions.
 
+## Unreleased
+
+- **The controls of a Corsa F in the cockpit**: its strip of buttons and its climate unit take the place of the 508's dashboard when the NAC's coding is that of this car, with the button "e" of the electric one or SET of the other. The list "Interface" above the screen changes them by hand. Other cars can be added (cockpit/README.md).
+
 ## 0.2.0 (2027-01-02)
 
 The simulated car follows the rules of the real vehicle microcontroller, a NAC without NAND can be dumped and set up, and the NAC can be put in another car. A minor version and not a patch: a mod that worked here only because the emulator let everything through stops working.

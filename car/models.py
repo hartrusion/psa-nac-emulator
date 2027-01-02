@@ -245,6 +245,12 @@ def _named(brand, carline):
     return next((key for key, m in MODELS.items() if m.brand == family(brand) and m.carline == carline), None)
 
 
+def coded(code, carline):
+    """The name in MODELS of the car with this brand code and this carline number in its coding, or None."""
+    brand = next((key for key, b in BRANDS.items() if b.code == code), None)
+    return _named(brand, carline) if brand else None
+
+
 def parse(spec, rootfs=ROOTFS):
     """Choice of "word/word/word"; ValueError when a word is unknown or says a second time what another said."""
     brand = model = carline = powertrain = None

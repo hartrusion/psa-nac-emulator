@@ -68,6 +68,8 @@ TAPS = {
     "phone": ["05010600", "05010605"],
     "apps": ["05010400", "05010405"],
     "amplify": ["05012000", "05012005"],
+    "energy": ["05012100", "05012105"],
+    "settings": ["05010500", "05010505"],
     "volume": ["05011d00", "05011d05"],
     "voice": ["05011e00", "05011e10"],
     "wheel_vol_up": ["05010c00", "05010c05"],
@@ -145,7 +147,7 @@ def test_turn(key_id, steps, expected):
 
 @pytest.mark.parametrize("key_id, command", [
     ("stop_start", "stop_start"), ("defrost_front", "defrost"), ("recirc", "recirc"),
-    ("defrost_rear", "rear_defrost"), ("clim_off", "off"),
+    ("defrost_rear", "rear_defrost"), ("clim_off", "off"), ("seat_left", "seat_left"), ("seat_right", "seat_right"),
 ])
 def test_car_keys_change_the_car_and_send_nothing_to_the_nac(key_id, command):
     bus = tap(key_id)
@@ -296,6 +298,8 @@ def test_factory_binaries_read_and_route_the_messages(tmp_path, monkeypatch):
         "phone": {(0x06, 0x00)},
         "apps": {(0x04, 0x00), (0x04, 0x05)},
         "amplify": {(0x20, 0x05)},
+        "energy": {(0x21, 0x05)},
+        "settings": {(0x05, 0x05)},
         "volume": set(),            # standby, volume and mute: AudioSystemAdapter, not the HMI
         "wheel_vol_up": set(),
         "wheel_vol_down": set(),

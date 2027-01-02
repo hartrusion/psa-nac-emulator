@@ -14,10 +14,14 @@ ASSUMED from those the applications subscribe to. Detail and evidence: KEYS.md.
 The climate, Stop&Start and hazard keys do not go through the NAC: they act on the simulated car
 (bus.car_command / bus.set_vehicle).
 
+Which of them a car has, and where, is in interfaces.py.
+
 API: press(bus, id), release(bus, id), turn(bus, id, steps). `bus` provides send_key_raw(data, device),
 car_command(line), set_vehicle(**kw) and vehicle (dict).
 """
 from PySide6.QtCore import Qt, QTimer
+
+import signals
 
 # MyEnum::EPressType (libHmiCommon): PROVEN values
 P, MP, SP, LP, VLP, VVLP, RELEASE = 0x00, 0x02, 0x05, 0x06, 0x07, 0x08, 0x09
@@ -41,6 +45,11 @@ def _car(label, group, icon, short, proof, how, car):
             "proof": proof, "how": how, "short": short, "long": "Same as a short press.", "car": car}
 
 
+def _dial(label, group, icon, short, proof, how, turn):
+    """A knob that the car reads itself: only turned, its press is a key of its own."""
+    return {**_car(label, group, icon, short, proof, how, lambda bus: None), "long": "", "turn": turn}
+
+
 def _off(label, group, icon, reason):
     return {"label": label, "group": group, "icon": icon, "enabled": False, "reason": reason, "needs_nac": False,
             "proof": "ASSUMED: no key code of the NAC corresponds to it.", "how": "", "short": "",
@@ -56,10 +65,63 @@ def _hazard(bus):
     bus.set_vehicle(turn_left=on, turn_right=on)
 
 
+# The climate controls of the Corsa F. What they change was recorded in a Corsa-e (2027-01-01) unless marked ASSUMED.
+AC_ON, AC_DEFROST, AC_OFF = 0, 1, 2         # AC_MODE_REQUEST
+BLOWER_AUTO, BLOWER_OFF, BLOWER_MAX = 0, 1, 9       # FRONT_BLOWER_MANUAL_SPEED_DISPLAY: 2 to 9 are the levels 1 to 8
+AIR_AUTO, AIR_WINDSCREEN = 0, 1             # FRONT_LEFT_AIRFLOW_DISTRIBUTION
+AUTOMATIC = {"ac": AC_ON, "fan": BLOWER_AUTO, "dir": AIR_AUTO}
+MAX_DEMIST = {"ac": AC_DEFROST, "fan": 8, "dir": AIR_WINDSCREEN}
+AUTOMATIC_LEVEL = 3                         # the blower when it leaves the automatic mode: INVENTED, as in ../car/bsi.py
+# the codes of the setpoint that the temperature knobs stop at
+WHOLE_DEGREES = [code for code, tenths in enumerate(signals.OFFSETS)
+                 if tenths % 10 == 0 or code in (signals.COLDEST, signals.WARMEST)]
+_before_demist = {}     # id(bus) -> climate that the second press on MAX brings back
+
+
+def _temperature(bus, steps):
+    """One whole degree per notch, for both sides: the car has one zone. The recorded car only changes the left value,
+    which a NAC coded for one zone shows on both sides; a NAC coded for two zones needs the right one too."""
+    code = bus.vehicle["temp_l"]
+    for _ in range(abs(steps)):
+        if steps > 0:
+            code = min((c for c in WHOLE_DEGREES if c > code), default=code)
+        else:
+            code = max((c for c in WHOLE_DEGREES if c < code), default=code)
+    bus.set_vehicle(temp_l=code, temp_r=code)
+
+
+def _blower(bus, steps):
+    """There is no key to switch the climate off: below level 1 the blower is off."""
+    level = bus.vehicle["fan"]
+    if level == BLOWER_AUTO:
+        level = AUTOMATIC_LEVEL
+    bus.set_vehicle(fan=min(BLOWER_MAX, max(BLOWER_OFF, level + steps)))
+
+
+def _compressor(bus):
+    if bus.vehicle["ac"] == AC_OFF:
+        bus.set_vehicle(ac=AC_ON)
+    else:
+        bus.set_vehicle(ac=AC_OFF)
+
+
+def _max_demist(bus):
+    """Unlike the 508, a second press brings back what was set before."""
+    v = bus.vehicle
+    if v["ac"] == AC_DEFROST:
+        bus.set_vehicle(**_before_demist.pop(id(bus), AUTOMATIC))
+    else:
+        _before_demist[id(bus)] = {name: v[name] for name in MAX_DEMIST}
+        bus.set_vehicle(**MAX_DEMIST)
+
+
 _PIANO = "PROVEN: key code and page that subscribes to it. ASSUMED: sequence and long press threshold."
 _WHEEL = ("PROVEN: code and subscribers. ASSUMED: that the 508's wheel sends this code (the wheel type is "
           "coded), sequence and threshold.")
 _CLIMATE = "ASSUMED: the key goes to the climate computer, the NAC only sees the state "
+_RECORDED = "PROVEN: effect recorded in a Corsa-e (0x350); the key itself is not seen by the NAC."
+_SEAT = "Highest level first; each further press takes one level off, down to off."
+_SEAT_PROOF = "ASSUMED: three levels and their order. The NAC sees the state (0x350, signal "
 _HOLD = "Nothing (no page subscribes to the long press)."
 
 KEYS = {
@@ -79,6 +141,11 @@ KEYS = {
                  "vuc_key, INFO_FMUX_WEB (as soon as pressed)"),
     "amplify": _nac("i-Cockpit Amplify", "piano", "amplify", 0x20, "i-Cockpit Amplify page (moods).", _HOLD,
                     _PIANO, "vuc_key, INFO_FMUX_MULTIDRIVE"),
+    # on the strip of buttons of a Corsa F only, one or the other
+    "energy": _nac("Energy", "piano", "energy", 0x21, "Energy page: flows, statistics, charging.", _HOLD, _PIANO,
+                   "vuc_key, INFO_FMUX_HYBRID"),
+    "settings": _nac("Settings (SET)", "piano", "settings", 0x05, "Settings page.", _HOLD, _PIANO,
+                     "vuc_key, INFO_FMUX_CONFIG"),
     # volume knob: turn and press
     "volume": _nac("Volume (turn) / mute (press)", "volume", "volume", 0x1D,
                    "Mutes / unmutes (audio standby).", _HOLD,
@@ -104,6 +171,22 @@ KEYS = {
                      "settings.",
                      "PROVEN: 508 handbook (and recorded in the car). " + _CLIMATE + "(0x350: 650 = 1).",
                      "simulated car: off", _command("off")),
+    # climate unit of a Corsa F
+    "clim_temp": _dial("Temperature", "climate unit", "temperature", "One degree per notch; one zone: the left and the "
+                       "right knob do the same.", _RECORDED, "simulated car: temp_l + temp_r", _temperature),
+    "clim_fan": _dial("Blower", "climate unit", "fan", "Eight levels; below the first one, the climate is off.",
+                      _RECORDED + " ASSUMED: off.", "simulated car: fan", _blower),
+    "clim_auto": _car("Automatic climate", "climate unit", "auto", "Compressor on, blower and air outlets automatic.",
+                      _RECORDED, "simulated car: ac, fan, dir", lambda bus: bus.set_vehicle(**AUTOMATIC)),
+    "clim_ac": _car("A/C", "climate unit", "ac", "Switches the compressor on / off.", _RECORDED, "simulated car: ac",
+                    _compressor),
+    "clim_max": _car("Windscreen demist MAX", "climate unit", "defrost_front",
+                     "Everything to the windscreen; second press: back to what was set before.", _RECORDED,
+                     "simulated car: ac, fan, dir", _max_demist),
+    "seat_left": _car("Seat heating, left", "climate unit", "seat", _SEAT, _SEAT_PROOF + "655).",
+                      "simulated car: seat_left", _command("seat_left")),
+    "seat_right": _car("Seat heating, right", "climate unit", "seat", _SEAT, _SEAT_PROOF + "654).",
+                       "simulated car: seat_right", _command("seat_right")),
     # above the screen
     "hazard": _car("Hazard lights", "dashboard", "warning", "Switches both indicators on / off.",
                    "ASSUMED: wired to the BSI; the NAC has no code for this key.",
@@ -141,13 +224,16 @@ KEYS = {
                       "vuc_key, INFO_HDC_SEEK_UP", short_codes=(VSP, SP), long_codes=(MP,), long_release=(MPR,)),
 }
 
-# Lights of the touch keys: {key: (frame received by the NAC, signal, "lit" value)}
+# Lights of the keys: {key: (frame received by the NAC, signal, "lit" value)}
 LEDS = {
     "stop_start": (0x227, 627, 1),
     "defrost_front": (0x350, 641, 1),
     "recirc": (0x350, 649, 3),
     "defrost_rear": (0x350, 640, 1),
     "clim_off": (0x350, 650, 1),
+    "clim_auto": (0x350, 650, BLOWER_AUTO),
+    "clim_ac": (0x350, 641, AC_ON),
+    "clim_max": (0x350, 641, AC_DEFROST),
 }
 
 _held = {}      # (id(bus), key) -> timers of the long, very long and very very long press
@@ -212,8 +298,11 @@ def release(bus, key_id):
 
 
 def turn(bus, key_id, steps):
-    """Turns the knob: steps > 0 = clockwise (volume) or upwards (steering wheel knob)."""
+    """Turns the knob: steps > 0 = clockwise (dashboard) or upwards (steering wheel knob)."""
     key = KEYS[key_id]
+    if not key["needs_nac"]:
+        key["turn"](bus, steps)
+        return
     number, sign = key["rotary"]
     value = max(-127, min(127, steps * sign))
     if value:

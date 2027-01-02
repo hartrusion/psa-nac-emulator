@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The physical controls under the screen, laid out as on the dashboard of the 508 II.
+"""The physical controls around the screen: what those of every car share, and the dashboard of the 508 II.
 
-They act through keys.py (KEYS, press, release, turn, LEDS). A key whose message is not known yet, or whose
+Another car's controls are another FrontPanel, listed in interfaces.py. They act through keys.py (KEYS, press, release, turn, LEDS). A key whose message is not known yet, or whose
 recipient is not there, is greyed and says so in its tooltip.
 The icons are drawn here (no Peugeot picture).
 """
@@ -146,18 +146,18 @@ def icon(p, name, c, r):
         p.drawArc(QRectF(pt(-.32, -.65), pt(.32, .2)), 0, 180 * 16)
 
 
-class Key(QAbstractButton):
-    """One key: `kind` is "piano", "touch" (capacitive), "top" or "wheel" (on the steering wheel, with its name)."""
+def opens_page(key_id):
+    """Whether the key leads to a page of the NAC."""
+    return (spec(key_id) or {}).get("group") == "piano"
 
-    def __init__(self, bus, key_id, label, kind):
+
+class Key(QAbstractButton):
+    """What every key does, whatever it looks like: a car's own keys only draw themselves (paintEvent)."""
+    page = Signal()                               # a key that opens a page leads to it, as in the car
+
+    def __init__(self, bus, key_id, label):
         super().__init__()
-        self.bus, self.key_id, self.kind, self.led, self.label = bus, key_id, kind, False, label
-        if kind == "piano":                       # tall and narrow, as the real ones
-            self.setFixedSize(64, 112)
-        else:
-            self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            self.setFixedHeight({"touch": 46, "top": 34, "wheel": 22}[kind])
-            self.setMinimumWidth(44)
+        self.bus, self.key_id, self.led, self.label = bus, key_id, False, label
         self.pressed.connect(self._press)
         self.released.connect(self._release)
 
@@ -170,10 +170,8 @@ class Key(QAbstractButton):
 
     def _press(self):
         keys.press(self.bus, self.key_id)
-        if self.kind == "piano":
+        if opens_page(self.key_id):
             self.page.emit()
-
-    page = Signal()                               # a piano key leads to its page, as in the car
 
     def _release(self):
         keys.release(self.bus, self.key_id)
@@ -188,6 +186,21 @@ class Key(QAbstractButton):
         if on != self.led:
             self.led = on
             self.update()
+
+
+class Key508(Key):
+    """A key of the 508: `kind` is "piano", "touch" (capacitive), "top" or "wheel" (on the steering wheel, with its
+    name; every car has this one)."""
+
+    def __init__(self, bus, key_id, label, kind):
+        super().__init__(bus, key_id, label)
+        self.kind = kind
+        if kind == "piano":                       # tall and narrow, as the real ones
+            self.setFixedSize(64, 112)
+        else:
+            self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            self.setFixedHeight({"touch": 46, "top": 34, "wheel": 22}[kind])
+            self.setMinimumWidth(44)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -246,23 +259,39 @@ class Key(QAbstractButton):
 
 
 class Knob(QWidget):
-    """The volume knob: mouse wheel or vertical drag = turn, click = press."""
+    """A knob: mouse wheel or vertical drag = turn, click = press. Turning it and pressing it can be two keys of
+    keys.py (`turn_id`, `press_id`)."""
+    page = Signal()
 
-    def __init__(self, bus):
+    def __init__(self, bus, press_id="volume", turn_id="volume", label="Volume", size=86):
         super().__init__()
-        self.bus, self.angle, self.down, self.drag, self.moved, self.wheel = bus, 0, False, None, False, 0
-        self.setFixedSize(86, 86)
+        self.bus, self.press_id, self.turn_id, self.label, self.led = bus, press_id, turn_id, label, False
+        self.angle, self.drag, self.moved, self.wheel = 0, None, False, 0
+        self.setFixedSize(size, size)
 
     def refresh(self):
-        reason, tip = refusal(self.bus, "volume")
-        self.setEnabled(reason is None)
-        self.setToolTip("Volume: mouse wheel or drag to turn, click to press\n" +
-                        (f"Disabled: {reason}" if reason else tip))
+        states = [refusal(self.bus, key_id) for key_id in dict.fromkeys((self.turn_id, self.press_id))]
+        self.setEnabled(any(reason is None for reason, _ in states))
+        self.setToolTip(f"{self.label}: mouse wheel or drag to turn, click to press\n" +
+                        "\n".join(f"Disabled: {reason}" if reason else tip for reason, tip in states))
 
     def turn(self, steps):
-        self.angle = (self.angle + steps * 15) % 360
-        keys.turn(self.bus, "volume", steps)
-        self.update()
+        if refusal(self.bus, self.turn_id)[0] is None:
+            self.angle = (self.angle + steps * 15) % 360
+            keys.turn(self.bus, self.turn_id, steps)
+            self.update()
+
+    def press(self):
+        if refusal(self.bus, self.press_id)[0] is None:
+            keys.press(self.bus, self.press_id)
+            keys.release(self.bus, self.press_id)
+            if opens_page(self.press_id):
+                self.page.emit()
+
+    def set_led(self, on):
+        if on != self.led:
+            self.led = on
+            self.update()
 
     def wheelEvent(self, e):
         self.wheel += e.angleDelta().y()
@@ -282,8 +311,7 @@ class Knob(QWidget):
 
     def mouseReleaseEvent(self, _):
         if self.drag is not None and not self.moved:
-            keys.press(self.bus, "volume")
-            keys.release(self.bus, "volume")
+            self.press()
         self.drag = None
 
     def paintEvent(self, _):
@@ -304,14 +332,66 @@ class Knob(QWidget):
 
 
 class FrontPanel(QWidget):
-    """Two strips to put around the screen: `top` (hazard, locking) and `bottom` (knob, keys)."""
+    """The controls of one car, as strips to put around the screen: `top`, None when the car has nothing there, and
+    `bottom`. A car's class fills them in its __init__ with controls given to add(), and puts wheel_strip() where it
+    wants it: the steering wheel is the same for all."""
     page = Signal()
 
     def __init__(self, bus):
         super().__init__()
-        self.bus, self.table, self.values = bus, signals.Table(), {}
-        self.keys = {}
-        self.top, self.bottom = QWidget(), QWidget()
+        self.bus, self.table = bus, signals.Table()
+        self.controls = {}                        # key of keys.py that the control presses -> Key or Knob
+        self.top, self.bottom = None, QWidget()
+        bus.frame.connect(self.on_frame)
+
+    def add(self, key_id, control):
+        self.controls[key_id] = control
+        control.page.connect(self.page)
+        control.refresh()
+        return control
+
+    def wheel_strip(self):
+        strip = QHBoxLayout()
+        strip.setSpacing(3)
+        wheel = [(k, e["label"]) for k, e in (keys.KEYS.items() if keys else ()) if e.get("group") == "wheel"]
+        if wheel:
+            strip.addWidget(QLabel("Wheel"))
+        for key_id, label in wheel:                # short name; the whole name is in the tooltip
+            short = label.split(" (")[0]
+            strip.addWidget(self.add(key_id, Key508(self.bus, key_id, short, "wheel")))
+        return strip
+
+    def refresh(self):
+        """To call again when the key channel appears or disappears."""
+        for control in self.controls.values():
+            control.refresh()
+
+    def close_panel(self):
+        """The car has other controls now."""
+        self.bus.frame.disconnect(self.on_frame)
+        for widget in (self.top, self.bottom, self):
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+
+    def on_frame(self, way, can_id, data):
+        if way != "rx":
+            return
+        values = None
+        for key_id, (ident, sid, lit) in LEDS.items():
+            if ident == can_id and key_id in self.controls:
+                if values is None:
+                    values = {s: value for s, _, value, _ in self.table.decode(way, can_id, data)}
+                if sid in values:
+                    self.controls[key_id].set_led(values[sid] == lit)
+
+
+class Panel508(FrontPanel):
+    """Hazard lights and locking above the screen; knob, piano keys and touch keys below."""
+
+    def __init__(self, bus):
+        super().__init__(bus)
+        self.top = QWidget()
         row = QHBoxLayout(self.top)
         row.setContentsMargins(0, 0, 0, 0)
         row.addStretch(1)
@@ -322,8 +402,7 @@ class FrontPanel(QWidget):
         row.addStretch(1)
         row = QHBoxLayout(self.bottom)
         row.setContentsMargins(0, 0, 0, 0)
-        self.knob = Knob(bus)
-        row.addWidget(self.knob, 0, Qt.AlignVCenter)
+        row.addWidget(self.add("volume", Knob(bus)), 0, Qt.AlignVCenter)
         columns = QWidget()
         column = QVBoxLayout(columns)
         column.setContentsMargins(0, 0, 0, 0)
@@ -339,37 +418,13 @@ class FrontPanel(QWidget):
         for key_id, label in TOUCH_KEYS:
             touch.addWidget(self._key(key_id, label, "touch"), 2)
         touch.addStretch(1)
-        wheel = [(k, e["label"]) for k, e in (keys.KEYS.items() if keys else ()) if e.get("group") == "wheel"]
-        if wheel:
-            strip = QHBoxLayout()
-            strip.setSpacing(3)
-            column.addLayout(strip)
-            strip.addWidget(QLabel("Wheel"))
-            for key_id, label in wheel:            # short name; the whole name is in the tooltip
-                short = label.split(" (")[0]
-                strip.addWidget(self._key(key_id, short, "wheel"))
-        bus.frame.connect(self.on_frame)
-        self.refresh()
+        column.addLayout(self.wheel_strip())
 
     def _key(self, key_id, label, kind):
-        self.keys[key_id] = Key(self.bus, key_id, label, kind)
-        self.keys[key_id].page.connect(self.page)
-        return self.keys[key_id]
-
-    def refresh(self):
-        """To call again when the key channel appears or disappears."""
-        for key in self.keys.values():
-            key.refresh()
-        self.knob.refresh()
+        return self.add(key_id, Key508(self.bus, key_id, label, kind))
 
     def on_frame(self, way, can_id, data):
-        if way != "rx":
-            return
-        for key_id, (ident, sid, lit) in LEDS.items():
-            if ident == can_id:
-                for s, _, value, _ in self.table.decode(way, can_id, data):
-                    if s == sid:
-                        self.keys[key_id].set_led(value == lit)
-        if can_id == 0x128:
+        super().on_frame(way, can_id, data)
+        if way == "rx" and can_id == 0x128:
             turns = signals.get(data, 1, 2, 1), signals.get(data, 1, 1, 1)
-            self.keys["hazard"].set_led(all(turns))
+            self.controls["hazard"].set_led(all(turns))

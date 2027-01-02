@@ -18,8 +18,28 @@ Closing the window, Ctrl-C or SIGTERM stops everything the cockpit started.
 ## What the window shows
 
 - **Instrument cluster** ("CIROCCO cluster", detachable): drawn by this project, fed by the frames of the bus.
-- **NAC screen**, 1920x720, with the controls of the dashboard around it: hazard lights, knob, piano keys, touch keys, steering wheel keys. A greyed key says why in its tooltip.
+- **NAC screen**, 1920x720, with the controls of the dashboard around it, those of a 508 (hazard lights, knob, piano keys, touch keys) or of [another car](#the-controls-of-another-car), and the steering wheel keys. A greyed key says why in its tooltip.
 - **Panels**: Bus (frames, signals, recording, manual sending, and "VuC filter": Strict, as the real NAC behaves, or [Permissive](../car/README.md#permissive-mode)), Vehicle, BSI (the car's computers, below), Android Auto (plug and unplug the virtual phone), Logs (and the console of the whole system).
+
+## The controls of another car
+
+The list "Interface" above the screen has the dashboard of the 508, which is the default, and that of the Opel / Vauxhall Corsa F, once with a combustion engine and once electric. The cockpit chooses by itself when it opens and when the car changes: it reads brand, carline and energy in the coding that the NAC gets (the dump's, `--car`, the Coding page). A choice made in the list stays until that car changes, and it only changes the controls: the NAC and the simulated car stay as they are. On the dump of an electric Corsa, `--car corsa-f` keeps the electric coding; `--car corsa-f/petrol` gives the other one.
+
+The Corsa F has a strip of buttons and a climate unit, drawn after photos of the car. Its knobs turn with the mouse wheel or by dragging, and a click presses them:
+
+| Control | Turn | Press |
+|---|---|---|
+| knob between the buttons | volume | mute |
+| "e" (electric) or SET (combustion) | | energy page; settings page |
+| left climate knob, MENU | temperature | climate page |
+| middle climate knob, AUTO | blower, eight levels, off below the first | compressor on, blower and air outlets automatic |
+| right climate knob, A/C | temperature, the same as on the left: the car has one zone | compressor on or off |
+| MAX | | everything to the windscreen; again: back to what was set before |
+| seats | | seat heating, three levels, then off |
+
+The bars around the middle knob show the level of the blower. They stay dark in the automatic mode, for which the car reports no level; the lamp of AUTO is lit then. What the climate unit does to the car follows a recording of a real Corsa-e; what is assumed is in `KEYS.md`. Hazard lights and door locking of this car are left out.
+
+**To add a car**: a class with its controls (`corsa_panel.py` is an example, `FrontPanel` in `front_panel.py` says what it needs) and a line in `INTERFACES` (`interfaces.py`).
 
 ## The BSI panel: the car as the NAC sees it
 
@@ -64,7 +84,7 @@ Cluster: code `14` (Android Auto, stock), **cover only**, as seen in the car; co
 
 ## Files
 
-`cockpit.py` window · `bus.py` car and routing (the commands of [`../car/README.md`](../car/README.md), plus the toggles `recirc`, `rear_defrost` and `stop_start`) · `signals.py` CAN coding · `screens.py` the machines · `front_panel.py` controls · `panels.py` panels · `relay.py` takes the place of `bsi.py` in each NAC · `cirocco.py` cluster (notes: `cirocco-notes.md`; it reads typefaces of the car (`PAULETTEcondensed*` for figures, its thin form for the large speed, `PeugeotRegular*` for words) from `../data/rootfs/usr/lib/fonts` when the dump has it) · `nac_music.py` music · `keys.py` keys · `bench-chain.sh` climate daemon of the bench (`50_AA_Climate`, not published: [NAC_FEATURES](../README.md#optional-features-nac_features)).
+`cockpit.py` window · `bus.py` car and routing (the commands of [`../car/README.md`](../car/README.md), plus the toggles `recirc`, `rear_defrost` and `stop_start`, and `seat_left` and `seat_right` for the seat heating) · `signals.py` CAN coding · `screens.py` the machines · `interfaces.py` which controls a car has · `front_panel.py` controls of the 508 and what all have in common · `corsa_panel.py` controls of the Corsa F · `panels.py` panels · `relay.py` takes the place of `bsi.py` in each NAC · `cirocco.py` cluster (notes: `cirocco-notes.md`; it reads typefaces of the car (`PAULETTEcondensed*` for figures, its thin form for the large speed, `PeugeotRegular*` for words) from `../data/rootfs/usr/lib/fonts` when the dump has it) · `nac_music.py` music · `keys.py` keys · `bench-chain.sh` climate daemon of the bench (`50_AA_Climate`, not published: [NAC_FEATURES](../README.md#optional-features-nac_features)).
 Logs and recordings: `run/`.
 
 `can-table.txt` and `usdt-table.txt` list where each signal sits in the CAN frames the NAC exchanges with the car: interface facts read from `SensorFramework` (firmware 44.07.33.32), with signal names from the [PSA-RE](https://github.com/prototux/PSA-RE) project. Another firmware may differ.

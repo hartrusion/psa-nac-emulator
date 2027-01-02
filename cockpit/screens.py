@@ -278,6 +278,7 @@ class NacFactory(QObject):
     """The factory screens. States: stopped, starting (no application page yet), running, error."""
     image = Signal(QImage)
     changed = Signal()
+    launched = Signal()                           # start() is about to start the programs
     HEADER = struct.Struct("<4s5I")
 
     def __init__(self, bus, run, log, command=None, parent=None):
@@ -305,6 +306,7 @@ class NacFactory(QObject):
         for name in ("ready", "screen/frame", "screen/ctl", "keys.sock"):
             (self.run / name).unlink(missing_ok=True)          # nothing from the previous session
         self.log.parent.mkdir(parents=True, exist_ok=True)
+        self.launched.emit()
         try:
             self.proc = spawn(self.command, self.log,
                               {"NAC_BSI": str(HERE / "relay.py"), "COCKPIT_VUC": str(self.bus.socket_path)})

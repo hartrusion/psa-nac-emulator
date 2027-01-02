@@ -22,10 +22,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from PySide6.QtGui import QImage  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
 import screens  # noqa: E402
 import car_chooser  # noqa: E402
+import interfaces  # noqa: E402
+import keys  # noqa: E402
 import nac_music  # noqa: E402
 import signals  # noqa: E402
 from bus import Bus  # noqa: E402
@@ -461,6 +463,97 @@ class Factory(unittest.TestCase):
             self.assertEqual(factory.state, "stopped")
             self.assertFalse(Path(f"/proc/{pid}").exists())
             bus.close()
+
+
+class CarControls(unittest.TestCase):
+    """The controls around the screen, which change with the car, and what those of a Corsa F do to it."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="cockpit-"))
+        self.bus = Bus(self.dir)
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.addCleanup(self.bus.close)
+
+    def climate(self):
+        v = self.bus.vehicle
+        return v["ac"], v["fan"], v["dir"]
+
+    def test_the_controls_follow_the_coding(self):
+        factory = SimpleNamespace(run=self.dir / "run")
+        factory.run.mkdir()
+        dump = {"ERG_OVIP_DME_BTEL_DAT_DG_BRAND_CFG_000": (1, "04"), "ERG_OVIP_E3W_BTEL_DAT_DG_CARLINE_002": (1, "07"),
+                "ERG_OVIP_D32_BTEL_TYPE_ENERGIE_000": (1, "07")}
+        shown = lambda: interfaces.of_car(*car_chooser.coded_car(factory))
+        with mock.patch.object(car_chooser, "dump_coding", lambda *_: dump):
+            self.assertEqual(shown(), "corsa-f-electric")
+            for choice, expected in (("corsa-f/petrol", "corsa-f"), ("vauxhall/corsa-f/diesel", "corsa-f"),
+                                     ("peugeot/208", "508"), ("mokka-e", "508"), ("corsa-e", "corsa-f-electric")):
+                car_chooser.models.kept(factory.run, choice)
+                self.assertEqual(shown(), expected, choice)
+            (factory.run / "coding.txt").write_text("ERG_OVIP_D32_BTEL_TYPE_ENERGIE_000=00\n")    # the user's wins
+            self.assertEqual(shown(), "corsa-f")
+        with mock.patch.object(car_chooser, "dump_coding", side_effect=OSError):                  # no dump
+            car_chooser.models.kept(factory.run, "")
+            self.assertEqual(shown(), "508")
+
+    def test_switching_replaces_the_controls_and_none_is_higher_than_the_508(self):
+        controls, window = interfaces.Controls(self.bus), QWidget()
+        self.assertFalse(controls.top.isVisible())          # no window of its own
+        column = QVBoxLayout(window)
+        column.addWidget(controls.top)
+        column.addWidget(controls.bottom)
+        height = lambda: sum(strip.sizeHint().height() for strip in (controls.panel.top, controls.panel.bottom) if strip)
+        highest, wheel = height(), {k for k, e in keys.KEYS.items() if e["group"] == "wheel"}
+        for key in (*interfaces.INTERFACES, interfaces.DEFAULT):
+            controls.choose(key)
+            self.assertLessEqual(height(), highest, key)
+            self.assertLessEqual(wheel, controls.panel.controls.keys())
+            self.bus.set_vehicle(fan=4)
+            wait_until(lambda: False, 0.05)         # frames reach the new panel, and no deleted one
+            self.assertEqual(controls.top.isVisibleTo(window), key == "508")
+        corsa = {key: set(i.panel(self.bus).controls) for key, i in interfaces.INTERFACES.items() if i.models}
+        self.assertEqual(corsa["corsa-f"] ^ corsa["corsa-f-electric"], {"settings", "energy"})
+
+    def test_the_climate_knobs_of_a_corsa(self):
+        controls = interfaces.Controls(self.bus)
+        controls.choose("corsa-f")
+        knobs = controls.panel.controls
+        knobs["climate"].turn(1)
+        self.assertEqual([self.bus.vehicle[k] for k in ("temp_l", "temp_r")], [13, 13])           # 22 °C
+        knobs["clim_ac"].turn(-3)
+        self.assertEqual([self.bus.vehicle[k] for k in ("temp_l", "temp_r")], [7, 7])             # 19 °C
+        self.assertTrue(wait_until(lambda: controls.panel.climate.temperature == 7))
+        knobs["clim_ac"].turn(-20)
+        self.assertEqual(self.bus.vehicle["temp_l"], signals.COLDEST)
+        knobs["clim_auto"].turn(-20)
+        self.assertEqual(self.bus.vehicle["fan"], keys.BLOWER_OFF)
+        knobs["clim_auto"].turn(20)
+        self.assertEqual(self.bus.vehicle["fan"], keys.BLOWER_MAX)
+        knobs["clim_auto"].press()
+        self.assertEqual(self.climate(), (0, 0, 0))
+        self.assertTrue(wait_until(lambda: knobs["clim_auto"].led and knobs["clim_ac"].led))
+        knobs["clim_ac"].press()
+        self.assertEqual(self.climate(), (keys.AC_OFF, 0, 0))
+
+    def test_max_demist_of_a_corsa_as_recorded(self):
+        self.bus.set_vehicle(ac=2, fan=2, dir=4)            # 2027-01-01, 18:28:50: 641, 650 and 651
+        keys.press(self.bus, "clim_max")
+        self.assertEqual(self.climate(), (1, 8, 1))
+        keys.turn(self.bus, "clim_fan", -3)
+        self.assertEqual(self.climate(), (1, 5, 1))
+        keys.press(self.bus, "clim_max")
+        self.assertEqual(self.climate(), (2, 2, 4))
+
+    def test_seat_heating_goes_from_the_highest_level_to_off(self):
+        value = lambda: [self.bus.sim.vehicle.value(s) for s in ("s655", "s654")]
+        seen = []
+        for _ in range(4):
+            keys.press(self.bus, "seat_left")
+            seen.append(value())
+        self.assertEqual(seen, [[3, 0], [2, 0], [1, 0], [0, 0]])
+        keys.press(self.bus, "seat_right")
+        self.bus.set_vehicle(fan=6)                         # the climate writes the same frame
+        self.assertEqual(value(), [0, 3])
 
 
 class CarChoice(unittest.TestCase):

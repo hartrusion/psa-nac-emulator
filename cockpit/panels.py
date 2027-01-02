@@ -466,14 +466,6 @@ class VehiclePanel(QWidget):
 
 # --------------------------------------------------------------------------- BSI
 
-OFFSETS = (-75, -70, -60, -50, -40, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 75)
-
-
-def degrees(code):
-    """The car's setpoint code -> temperature shown (middle 21 °C)."""
-    return "LO" if code == 0 else "HI" if code == 22 else f"{(210 + OFFSETS[code]) / 10:.1f}" + " °C"
-
-
 class BsiPanel(QWidget):
     def __init__(self, bus):
         super().__init__()
@@ -538,7 +530,7 @@ class BsiPanel(QWidget):
     def load(self, v):
         where = " + ".join(n for bit, n in ((1, "face"), (2, "feet"), (4, "windscreen"))
                            if air_bits(v["dir"]) & bit) or "auto"
-        text = {"temp_l": degrees(v["temp_l"]), "temp_r": degrees(v["temp_r"]), "dir": where,
+        text = {"temp_l": signals.degrees(v["temp_l"]), "temp_r": signals.degrees(v["temp_r"]), "dir": where,
                 "fan": "auto" if v["fan"] == 0 else "off" if v["fan"] == 1 else str(v["fan"] - 1),
                 "ac": "defrost" if v["ac"] == 1 else "yes" if v["ac"] == 0 else "no",
                 "auto": "yes" if v["fan"] == 0 and v["dir"] <= 1 else "no",
@@ -682,7 +674,6 @@ class CodingPage(QWidget):
     """The car's coding (keys of the NAC's registry, read from the dump) and our own values in their place,
     to try a configuration the car does not have: options, applications of the menu."""
     COLUMNS = ("Key", "Bytes", "Car", "Override")
-    REGISTRY = "usr/share/ovip/Si/OIP_PSA_NAC_WAVE2_ERG_EmbRegistryIDs.csv"
 
     def __init__(self, factory):
         super().__init__()
@@ -717,32 +708,19 @@ class CodingPage(QWidget):
             self.fill()
 
     def path(self):
-        return self.factory.run / "coding.txt"
+        return car_chooser.overrides_path(self.factory)
 
     def overrides(self):
-        try:
-            return dict(line.strip().split("=", 1) for line in self.path().read_text().splitlines() if "=" in line)
-        except OSError:
-            return {}
+        return car_chooser.overrides(self.factory)
 
     def fill(self):
-        erg = screens.EMU / "cluster-media/erg"
         try:
-            keys = {}
-            for line in (screens.EMU / "data/rootfs" / self.REGISTRY).read_text(errors="replace").splitlines():
-                parts = line.split(";")
-                if len(parts) > 2 and parts[2].startswith("0x"):
-                    keys.setdefault(parts[2][-4:].lower(), parts[1])
-            out = subprocess.run([str(erg / "run.sh"), str(erg / "ergread"), *keys], capture_output=True, text=True,
-                                 timeout=60).stdout
+            values = car_chooser.dump_coding()
         except (OSError, subprocess.SubprocessError) as e:
             self.status.setText(f"Coding unreadable: {e} (has setup.sh run?)")
             return
-        values = {}
-        for m in re.finditer(r"key ([0-9a-f]+) container \d: (\d+) bytes:((?: [0-9a-f]{2})*)", out):
-            values.setdefault(m[1].zfill(4), (int(m[2]), m[3].replace(" ", "")))
         overrides = self.overrides()
-        self.rows = sorted((name, *values[ident]) for ident, name in keys.items() if ident in values)
+        self.rows = sorted((name, *value) for name, value in values.items())
         self.loading = True
         self.table.setRowCount(len(self.rows))
         for r, (name, size, value) in enumerate(self.rows):
