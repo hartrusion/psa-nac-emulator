@@ -3,8 +3,8 @@
  * are answered straight from the car's erg containers, without the NBA and PCCL daemons.
  * Key name -> erg id by the factory registry CSV; other keys go to the real PCL. A key of the registry that
  * neither the containers nor the real PCL can give gets the default of its registry line.
- * Writes are accepted and dropped; where the persistence daemons run (the whole system: the
- * file /run/pcl-erg-daemons says so), writes of the other keys go to them.
+ * Writes are accepted and dropped, except that of the language (below); where the persistence daemons
+ * run (the whole system: the file /run/pcl-erg-daemons says so), writes of the other keys go to them.
  * Build together with iio_shim.c (images in $IIO_DIR).
  * Your own coding in place of the car's, to try a configuration it does not have: lines NAME=HEX
  * (names of the registry) in /run/nac/coding.txt (factory screens: the run directory) or
@@ -130,6 +130,13 @@ static int registry_default(const char *name, unsigned char *buf, int size)
     return n;
 }
 
+/* The language of the screens, "de-DE". At its start the HMI master writes the language that the car reports (frame
+ * 0x260) and reads the key again a moment later: with that write dropped, it started in the default language of the
+ * coding, whatever the car said. */
+#define LANGUAGE "ERG_OVIP_HMI_CURRENT_LANGUAGE"
+static unsigned char language[16];
+static int language_size;       /* 0: not written in this process, or written to the daemons */
+
 /* bytes read, or -1: secured container first (coding, calibration), then hwinfo, early */
 static int from_erg(uint32_t id, void *buf, uint32_t size)
 {
@@ -155,6 +162,11 @@ int pclKeyReadData(unsigned ldbid, const char *name, unsigned user, unsigned sea
     const struct key *k = find(name);
     int n;
     REAL(pclKeyReadData);
+    if (language_size && name && !strcmp(name, LANGUAGE)) {
+        n = language_size < size ? language_size : size;
+        memcpy(buf, language, n);
+        return n;
+    }
     n = k && size > 0 ? from_erg(k->id, buf, (uint32_t)size) : -1;
     if (n < 0 && real) n = real(ldbid, name, user, seat, buf, size);
     if (n < 0 && k && size > 0) n = registry_default(name, buf, size);
@@ -168,6 +180,7 @@ int pclKeyGetSize(unsigned ldbid, const char *name, unsigned user, unsigned seat
     const struct key *k = find(name);
     int n;
     REAL(pclKeyGetSize);
+    if (language_size && name && !strcmp(name, LANGUAGE)) return language_size;
     n = k ? from_erg(k->id, buf, sizeof buf) : -1;
     if (n < 0 && real) n = real(ldbid, name, user, seat);
     return n < 0 && k ? registry_default(name, buf, sizeof buf) : n;
@@ -179,6 +192,11 @@ int pclKeyWriteData(unsigned ldbid, const char *name, unsigned user, unsigned se
     REAL(pclKeyWriteData);
     if (daemons < 0) daemons = !access("/run/pcl-erg-daemons", F_OK);
     if (daemons && real && !find(name)) return real(ldbid, name, user, seat, buf, size);
+    if (name && !strcmp(name, LANGUAGE) && size > 0 && size <= (int)sizeof language) {
+        memcpy(language, buf, size);
+        language_size = size;
+        return size;
+    }
     if (getenv("PCL_ERG_LOG")) fprintf(stderr, "pcl_erg: write %s dropped\n", name);
     return size;
 }

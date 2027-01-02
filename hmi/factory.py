@@ -34,7 +34,8 @@ The programs draw with the PC's graphics card when it can be used (graphics_card
 Environment: NAC_BSI, a script that replaces ../car/bsi.py (same options); it runs with a private /tmp.
 NAC_GPU=0: always in software; NAC_GPU=1, as --gpu: with virgl_test_server, without asking it what it draws with.
 """
-import argparse, contextlib, fcntl, json, os, resource, selectors, shutil, signal, socket, struct, subprocess, sys, time
+import argparse, contextlib, fcntl, json, os, pathlib, resource, selectors, shutil, signal, socket, sqlite3, struct
+import subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = f"{HERE}/build"
@@ -91,6 +92,9 @@ PRESS, SHORT, LONG, VERY_LONG, VERY_VERY_LONG, RELEASE = 0, 5, 6, 7, 8, 9
 VERY_LONG_TYPES = (5, VERY_LONG), (10, VERY_VERY_LONG)
 GONE = object()          # owner of a key that is down, once its client has left
 USER_ON = bytes([0xC1, 0x02, 0x02])      # answer to the lifecycle reader of libNodeStateMachine
+# the language of the screens for each value of VEHICLE_LANGUAGE (0x260), as the HMI of one dump chose it when the car
+# sent that value (2027-01-02); "-": it took English, as for a language it does not have
+LANGUAGES = "fr en de es it pt nl el br pl - - tr - ru cs hr hu ar bg - da et fa fi - no ro sr sv ua vi".split()
 
 ENV = {
     "HOME": "/home/root",
@@ -130,6 +134,20 @@ def sandbox(run, car_pid, settings, binds=()):
     for name in [f"vuc_{n}" for n in VUC] + ["galcore"]:
         cmd += ["--dev-bind", "/dev/null", f"/dev/{name}"]
     return cmd
+
+
+def dump_language():
+    """VEHICLE_LANGUAGE for the language that the NAC of the dump had saved, or None when that is not known. The HMI
+    master saves it as "de-DE" in its own store of the persistence, which is an SQLite file."""
+    store = pathlib.Path(f"{BUILD}/sysroot/Data/mnt-wt/ovip-sys-hmi-uifwkmasterprocess/cached.itz")
+    try:
+        # immutable: no lock and no journal file next to it
+        with contextlib.closing(sqlite3.connect(f"{store.as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+            row = db.execute("SELECT Data FROM LocalDB WHERE ResourceID = '/node/ERG_OVIP_HMI_CURRENT_LANGUAGE'").fetchone()
+    except sqlite3.Error:
+        return None
+    code = bytes(row[0][:2]).decode(errors="replace") if row else ""
+    return LANGUAGES.index(code) if code in LANGUAGES else None
 
 
 def graphics_card(path):
@@ -377,6 +395,10 @@ class Factory:
                 f.write(models.layered(user, choice))
             binds = [*binds, (f"{run}/coding.car.txt", "/run/nac/coding.txt")]
             print(f"car: {models.describe(choice)}", flush=True)
+        # the body computer and the NAC of a car have the same language: the simulated car reports that of the dump
+        language = dump_language()
+        if language is not None:
+            os.environ["NAC_LANGUAGE"] = str(language)
         self.vuclog = open(f"{run}/log/vuc.log", "w", buffering=1)
         for name in VUC:
             self.listen(f"{run}/vuc/{name}", socket.SOCK_SEQPACKET, name)

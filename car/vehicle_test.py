@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import vehicle
 from bsi import Bsi
@@ -80,6 +81,16 @@ class Answers(unittest.TestCase):
         self.car.reset()
         self.assertNotIn(0x31F, dict(self.car.due(time.monotonic())))
         self.assertIn(0x260, self.car.frames)
+
+    def test_the_language_of_the_environment_survives_a_reset(self):
+        with mock.patch.dict("os.environ", NAC_LANGUAGE="2"):
+            car = Vehicle()
+            self.assertEqual(car.value("0x260.VEHICLE_LANGUAGE"), 2)
+            car.set("0x260.VEHICLE_LANGUAGE", 1)
+            car.reset()
+            self.assertEqual(car.value("0x260.VEHICLE_LANGUAGE"), 2)
+            Vehicle(profile={})                          # a state without the frame
+        self.assertEqual(self.car.value("0x260.VEHICLE_LANGUAGE"), 0)
 
     def test_a_signal_is_reached_by_number_or_name_and_refused_out_of_range(self):
         self.assertEqual(self.car.set("s573", 1), 0x260)

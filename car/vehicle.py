@@ -5,6 +5,7 @@ The state starts from profile.txt (a Peugeot 508 II at standstill with the engin
 from profile.local.txt when you made one from a recording of your own car (../tools/profile-from-recording.py).
 Another car chosen (NAC_CAR, models.py) changes the few signals that go with it, or, when there is one, starts from
 the state recorded in such a car (profile-MODEL.txt); profile.local.txt wins over it.
+NAC_LANGUAGE, a value of VEHICLE_LANGUAGE, replaces the language of any of these states.
 Signals are those of ../cockpit/can-table.txt, addressed by number ("s573") or by name ("DISTANCE_UNIT",
 "0x260.DISTANCE_UNIT" when several frames have that name).
 
@@ -108,6 +109,8 @@ class Vehicle:
         self.seen = {}               # last content of each frame the NAC sent
         self.clock_offset = 0.0
         self.choose(self.choice)
+        if os.environ.get("NAC_LANGUAGE") and 0x260 in self.frames:
+            self.set("0x260.VEHICLE_LANGUAGE", os.environ["NAC_LANGUAGE"])
         self.tick_clock()
 
     def choose(self, spec):
