@@ -99,7 +99,7 @@ Its knobs and keys change `0x350`. The effects marked PROVEN were recorded in a 
 | A/C `clim_ac` | 641 = 0 or 2 | PROVEN |
 | MAX `clim_max` | 641 = 1, 650 = 8, 651 = 1; again: the values from before (the 508 goes to automatic) | PROVEN. The car also sets 649 = 1 meanwhile, which is not simulated |
 | REAR `defrost_rear`, recirculation `recirc` | as above | REAR PROVEN, recirculation not recorded |
-| Seats `seat_left`, `seat_right` | 655, 654 = 3, 2, 1, 0 | names from PSA-RE; levels and their order ASSUMED |
+| Seats `seat_left`, `seat_right` | 655, 654 = 3, 2, 1, 0 | names from PSA-RE; three levels from the highest to off: seen in a Corsa-e by its owner; their values ASSUMED |
 | MENU | key 0x00, as `climate` | the page is that of the car, the code ASSUMED |
 
 ## Checked by execution

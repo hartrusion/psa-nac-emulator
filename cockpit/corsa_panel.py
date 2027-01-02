@@ -314,10 +314,7 @@ class ClimateUnit(QWidget):
                 pen.setColor(OFF)
             p.setPen(pen)
             p.drawArc(ring, round((self.BLOWER_FROM - k * step - 1.5) * 16), round(-(step - 3) * 16))
-        if self.blower == BLOWER_LEVEL_0:
-            p.setPen(AMBER)
-        else:
-            p.setPen(WHITE)
+        p.setPen(WHITE)                         # lit whatever the blower does, as in the car
         write(p, QRectF(knob.x() - 76, 23, 34, 14), "OFF", 8)
         p.setPen(Qt.NoPen)
         p.setBrush(WHITE)

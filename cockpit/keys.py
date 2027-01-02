@@ -71,7 +71,7 @@ BLOWER_AUTO, BLOWER_OFF, BLOWER_MAX = 0, 1, 9       # FRONT_BLOWER_MANUAL_SPEED_
 AIR_AUTO, AIR_WINDSCREEN = 0, 1             # FRONT_LEFT_AIRFLOW_DISTRIBUTION
 AUTOMATIC = {"ac": AC_ON, "fan": BLOWER_AUTO, "dir": AIR_AUTO}
 MAX_DEMIST = {"ac": AC_DEFROST, "fan": 8, "dir": AIR_WINDSCREEN}
-AUTOMATIC_LEVEL = 3                         # the blower when it leaves the automatic mode: INVENTED, as in ../car/bsi.py
+AUTOMATIC_LEVEL = 3     # the blower when it leaves the automatic mode: INVENTED, as in ../car/bsi.py
 # the codes of the setpoint that the temperature knobs stop at
 WHOLE_DEGREES = [code for code, tenths in enumerate(signals.OFFSETS)
                  if tenths % 10 == 0 or code in (signals.COLDEST, signals.WARMEST)]
@@ -121,7 +121,8 @@ _WHEEL = ("PROVEN: code and subscribers. ASSUMED: that the 508's wheel sends thi
 _CLIMATE = "ASSUMED: the key goes to the climate computer, the NAC only sees the state "
 _RECORDED = "PROVEN: effect recorded in a Corsa-e (0x350); the key itself is not seen by the NAC."
 _SEAT = "Highest level first; each further press takes one level off, down to off."
-_SEAT_PROOF = "ASSUMED: three levels and their order. The NAC sees the state (0x350, signal "
+_SEAT_PROOF = ("Levels and their order: seen in a Corsa-e. ASSUMED: their values in the state that the NAC sees "
+               "(0x350, signal ")
 _HOLD = "Nothing (no page subscribes to the long press)."
 
 KEYS = {
